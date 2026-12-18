@@ -8,9 +8,9 @@
 
 ### Rôle 1 — API
 
-| Login GitHub | Rôle(s) | Maxime Kobrin |
+| Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
-| @maximekobrin | API | Kobrin Maxime |
+| @maximekobrin | API | Maxime Kobrin |
 
 ### Rôle 2 — Worker
 
