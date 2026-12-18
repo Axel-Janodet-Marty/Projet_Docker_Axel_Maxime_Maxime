@@ -12,7 +12,7 @@
 
 | PR | Titre | Issue fermée |
 |---|---|---|
-| #2  | | chore(team): add maximekobrin as API | Refs #3 (issue d'équipe, non fermée) |
+| #2 | chore(team): add maximekobrin as API | Refs #3 (issue d'équipe, non fermée) |
 | #35 | feat(api): routes and prometheus metrics | #22, #23 |
 
 ## Les reviews que j'ai faites
