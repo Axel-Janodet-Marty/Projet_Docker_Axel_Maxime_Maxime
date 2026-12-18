@@ -1,4 +1,4 @@
-# Fiche individuelle — maximekobrin
+# Fiche individuelle — @maximekobrin
 
 
 > Copiez ce fichier en `equipe/<votre-login>.md` (séquence 0) et complétez-le au fil de l'atelier.
@@ -6,7 +6,7 @@
 
 ## Rôle(s)
 
-<!-- API -->
+ API
 
 ## Ce que j'ai livré
 
