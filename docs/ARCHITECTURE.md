@@ -67,6 +67,10 @@ sequenceDiagram
 
 > 📝 **À compléter par le rôle Plateforme** (PR relue par l'équipe) : pourquoi ce découpage ? Quel risque évite-t-il ?
 
+**Pourquoi ce découpage ?** On sépare ce qui est exposé aux utilisateurs (`front`) de ce qui manipule les données (`back`). Seuls l'API, Prometheus et Grafana publient un port et sont sur `front`. Floci (S3, SQS, DynamoDB), l'init et le worker ne sont que sur `back` : aucun client ne peut les joindre directement. L'API est le seul point d'entrée vers les données, et elle applique les règles du contrat (validation du fichier, codes HTTP).
+
+**Quel risque évite-t-il ?** Si un service exposé est compromis, par exemple Grafana, l'attaquant reste sur `front` et ne peut ni lire ou effacer les données de Floci (qui accepte des identifiants factices `test`/`test`), ni envoyer de faux messages dans la queue SQS, ni attaquer le worker. C'est le principe de **défense en profondeur** et de **moindre exposition** : on réduit la surface d'attaque et on limite la propagation d'une intrusion. Le worker n'a d'ailleurs aucun besoin d'être joint : il va lui-même chercher ses messages dans SQS.
+
 ## Stockage
 
 | Volume | Type | Contenu |
