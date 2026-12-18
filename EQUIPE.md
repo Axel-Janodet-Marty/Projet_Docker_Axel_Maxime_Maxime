@@ -2,7 +2,7 @@
 
 **Nom de l'équipe** : Red Hot Chilli Dockers
 
-**Dépôt** : https://github.com/Axel-Janodet-Marty/Projet_Docker_Axel_Maxime_Maxime/<owner>/<repo>
+**Dépôt** : https://github.com/Axel-Janodet-Marty/Projet_Docker_Axel_Maxime_Maxime/
 
 <!-- Un tableau par rôle, séparés par un titre : chacun ne modifie que le sien, sans conflit avec les autres. -->
 
@@ -24,11 +24,6 @@
 |---|---|---|
 | @Axel-Janodet-Marty | Plateforme, CI & Ops | Axel Janodet-Marty |
 
-### Rôle 4 — CI & Ops
-
-| Login GitHub | Rôle(s) | Prénom Nom |
-|---|---|---|
-| @LOGIN_OPS | CI & Ops | <nom prénom> |
 
 <!--
 Règles :

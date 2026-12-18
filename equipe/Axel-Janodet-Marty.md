@@ -1,4 +1,4 @@
-# Fiche individuelle — @<Axel-Janodet-Marty>
+# Fiche individuelle — @Axel-Janodet-Marty
 
 > Copiez ce fichier en `equipe/<Axel-Janodet-Marty>.md` (séquence 0) et complétez-le au fil de l'atelier.
 > Cette fiche compte dans votre note individuelle : soyez précis et honnête.
@@ -11,9 +11,7 @@
 
 | PR | Titre | Issue fermée |
 |---|---|---|
-| #? | chore(team): add Axel-Janodet-Marty as Plateforme et CI & Ops
-| #1 |
-| #2 | chore(team): add Axel-Janodet-Marty as Plateforme, CI & Ops 
+| #1 | chore(team): add Axel-Janodet-Marty as Plateforme, CI & Ops 
 | #3 |
 
 ## Les reviews que j'ai faites
