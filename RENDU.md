@@ -26,23 +26,37 @@
 
 > …
 
-## 2. Rôle Worker — @…
+## 2. Rôle Worker — @MaxlaMenacee
 
 **Q1.** Que se passe-t-il si le worker plante **entre** `receive_message` et `delete_message` ? Le fichier est-il perdu ? Peut-il être traité deux fois ?
 
-> …
+> Le message n'est pas perdu : `receive_message` le rend seulement invisible pendant le *visibility timeout*
+> (30 s par défaut sur `jobs`). Sans `delete_message`, il redevient visible et un worker le reprend : le fichier
+> reste dans S3, rien n'est perdu. Il peut donc être traité **deux fois** (livraison *at-least-once*) : c'est
+> sans danger ici car le traitement est **idempotent** (mêmes stats et même SHA-256, `update_item` réécrit le même item).
 
 **Q2.** Quelle différence faites-vous entre une erreur « définitive » (→ `FAILED`) et une erreur « passagère » (→ retry puis DLQ) ? Donnez un exemple de chaque.
 
-> …
+> **Définitive** : réessayer ne changera rien. Ex. fichier absent de S3 (`NoSuchKey`) : `process()` lève
+> `PermanentError`, `handle()` écrit `status=FAILED` + `error` (« fichier introuvable ») et supprime le message.
+> **Passagère** (ou inconnue) : un nouvel essai peut réussir. Ex. Floci injoignable, timeout réseau, ou JSON illisible :
+> `change_message_visibility(VisibilityTimeout=0)` le remet tout de suite en file ; après 3 réceptions
+> (`maxReceiveCount=3`), SQS le déplace dans `jobs-dlq` pour examen, sans bloquer les autres dépôts.
 
 **Q3.** Pourquoi un long polling (`WaitTimeSeconds=10`) plutôt qu'une boucle `receive_message` + `sleep(1)` ?
 
-> …
+> Avec `WaitTimeSeconds=10`, SQS garde la requête ouverte jusqu'à 10 s et répond **dès** qu'un message arrive :
+> latence quasi nulle, et beaucoup moins d'appels à vide qu'une boucle `receive_message` + `sleep(1)`
+> (1 requête / 10 s au repos au lieu de 1 / s, moins de CPU et de requêtes facturées sur un vrai AWS).
+> Ça borne aussi l'arrêt : sur SIGTERM, le worker sort au plus tard après 10 s (`docker compose stop worker` < 15 s).
 
 **Q4.** Avec 2 replicas du worker en Swarm, comment SQS évite-t-il qu'un même message soit traité par les deux en même temps ? Montrez-le avec une requête PromQL.
 
-> …
+> Un message reçu par une replica devient **invisible** pour les autres pendant le visibility timeout : une seule
+> replica le traite, puis le supprime. Les 2 replicas se partagent donc la file sans doublon (hors plantage, cf. Q1).
+> Preuve avec `./scripts/load.sh 200 8` : chaque replica traite une partie des jobs, et la somme égale le nombre d'uploads :
+> `sum by (instance) (increase(jobs_processed_total[5m]))` (2 lignes, une par replica)
+> `sum(increase(jobs_processed_total[5m]))` ≈ `sum(increase(uploads_total[5m]))` (pas de double traitement).
 
 ## 3. Rôle Plateforme — @Axel-Janodet-Marty
 
