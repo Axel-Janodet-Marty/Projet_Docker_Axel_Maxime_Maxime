@@ -14,9 +14,9 @@
 
 ### Rôle 2 — Worker
 
-| @MaxlaMenacee | Worker | Maxime BRUN |
+| Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
-| @LOGIN_WORKER | Worker | @MaxlaMenacee |
+| @MaxlaMenacee | Worker | Maxime BRUN |
 
 ### Rôle 3 — Plateforme
 
