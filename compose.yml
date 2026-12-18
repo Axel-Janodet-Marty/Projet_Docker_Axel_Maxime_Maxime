@@ -1,7 +1,7 @@
 # Environnement de développement : `docker compose up -d --build`
 # Propriétaire : rôle Plateforme (voir .github/CODEOWNERS)
 name: pipeline
- 
+
 x-aws-env: &aws-env
   AWS_ENDPOINT_URL: http://floci:4566
   AWS_DEFAULT_REGION: us-east-1
@@ -10,7 +10,7 @@ x-aws-env: &aws-env
   BUCKET_NAME: uploads
   QUEUE_NAME: jobs
   TABLE_NAME: results
- 
+
 # Durcissement commun d'api et worker (fusionné avec `<<: *hardening`)
 x-hardening: &hardening
   user: "10001"
@@ -18,7 +18,7 @@ x-hardening: &hardening
   read_only: true
   tmpfs: [/tmp]
   security_opt: ["no-new-privileges:true"]
- 
+
 services:
   floci:
     image: floci/floci:2.6.0
@@ -32,7 +32,7 @@ services:
       - floci-data:/app/data
     networks: [back]                   # jamais exposé sur front
     # healthcheck : fourni par l'image Floci (GET /_floci/init)
- 
+
   init:
     image: amazon/aws-cli:2.43.1
     entrypoint: ["bash", "/init/init-aws.sh"]
@@ -44,7 +44,7 @@ services:
       floci:
         condition: service_healthy
     restart: "no"
- 
+
   api:
     build:
       context: ./api
@@ -59,7 +59,7 @@ services:
       init:
         condition: service_completed_successfully
     networks: [front, back]            # clients (front) ET Floci (back)
- 
+
   worker:
     build: ./worker
     image: ${REGISTRY:-localhost:5000}/pipeline-worker:${TAG:-1.0.0}
@@ -70,7 +70,7 @@ services:
       init:
         condition: service_completed_successfully
     networks: [back]                   # joignable uniquement depuis back
- 
+
   prometheus:
     image: prom/prometheus:v3.16.0
     volumes:
@@ -79,7 +79,7 @@ services:
     ports:
       - "9090:9090"
     networks: [front, back]            # scrape api/worker (back), lu par Grafana (front)
- 
+
   grafana:
     image: grafana/grafana:13.3.2
     environment:
@@ -95,13 +95,12 @@ services:
       - "3000:3000"
     networks: [front]
     depends_on: [prometheus]
- 
+
 networks:
   front: {}                            # exposé aux utilisateurs
   back: {}                             # données et traitements internes
- 
+
 volumes:
   floci-data: {}
   prometheus-data: {}
   grafana-data: {}
- 
