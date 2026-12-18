@@ -4,7 +4,7 @@
 > membre**. Réponses courtes et précises : 3 à 6 lignes, avec une commande ou un extrait de
 > code quand c'est utile. Le post-mortem est rédigé ensemble.
 
-**Équipe** : … · **Dépôt** : … · **Release** : `v1.0.0`
+**Équipe** : Red Hot Chilli Dockers · **Dépôt** : https://github.com/Axel-Janodet-Marty/Projet_Docker_Axel_Maxime_Maxime · **Release** : `v1.0.0`
 
 ---
 
@@ -44,41 +44,42 @@
 
 > …
 
-## 3. Rôle Plateforme — @…
+## 3. Rôle Plateforme — @Axel-Janodet-Marty
 
 **Q1.** Pourquoi le worker n'est-il **pas** sur le réseau `front` ? Quel risque concret cela évite-t-il ?
 
-> …
+Le worker n'a besoin de joindre que Floci (S3, SQS, DynamoDB), et personne n'a besoin de le joindre : c'est lui qui va chercher ses messages dans SQS. Il est donc seulement sur `back`. Si un service exposé sur `front` (API, Grafana) est compromis, l'attaquant ne peut pas atteindre le worker ni Floci directement. Il ne peut donc ni lire ou effacer les fichiers et résultats, ni injecter de faux messages dans la queue. On réduit la surface d'attaque (moindre exposition, défense en profondeur).
 
 **Q2.** Named volume ou bind mount : lequel avez-vous utilisé pour quoi, et pourquoi ?
 
-> …
+- **Named volumes** (`floci-data`, `prometheus-data`, `grafana-data`) pour les **données** produites par les services. Docker les gère, elles survivent à `docker compose down` (sauf `-v`), ne dépendent pas de l'arborescence de la machine et marchent aussi en Swarm.
+- **Bind mounts en lecture seule** (`./infra/init`, `./observability/...`) pour les **fichiers de configuration versionnés** dans Git : une modification dans le dépôt est vue immédiatement par le conteneur, et `:ro` empêche le conteneur de les modifier. En Swarm, ils sont remplacés par des `configs`.
 
 **Q3.** Pourquoi `docker stack deploy` a-t-il besoin d'une registry, alors que `docker compose` non ?
 
-> …
+`docker compose` construit les images (`build:`) et les lance sur la même machine : l'image est déjà dans le cache local. `docker stack deploy` ignore `build:` et confie les tâches au Swarm, qui peut les placer sur **n'importe quel nœud** : chaque nœud doit pouvoir **télécharger** l'image. Il faut donc une registry commune, ici `localhost:5000` (`scripts/swarm-up.sh` y pousse les images).
 
 **Q4.** Les Docker secrets n'existent qu'en mode Swarm. Où se trouve le secret dans le conteneur, et en quoi est-ce mieux qu'une variable d'environnement ?
 
-> …
+Le secret est monté comme un fichier dans `/run/secrets/<nom>` (ici `/run/secrets/aws_access_key_id` et `/run/secrets/aws_secret_access_key`), sur un système de fichiers en mémoire (tmpfs), et seulement dans les services qui le déclarent. Une variable d'environnement, elle, est visible avec `docker inspect`, transmise aux processus enfants et souvent écrite dans les logs ou les rapports d'erreur. Le secret est chiffré dans le Swarm (Raft) et n'apparaît ni dans `docker inspect`, ni dans l'image, ni dans `stack.yml`.
 
-## 4. Rôle CI & Ops — @…
+Preuve : `docker exec $(docker ps -qf name=pipeline_api | head -1) ls -l /run/secrets` (à coller ici).
+
+## 4. Rôle CI & Ops — @Axel-Janodet-Marty
 
 **Q1.** Pourquoi scanner l'image **avant** de la pousser sur GHCR, et pas après ?
 
-> …
+Une fois poussée, l'image est publique et peut être tirée et déployée par n'importe qui (ou par notre propre Swarm). Scanner avant permet de **bloquer** la publication d'une image avec une faille CRITICAL : le job `push` dépend de `scan` (via `e2e`) et ne tourne pas si le scan échoue. Après coup, il serait trop tard : l'image vulnérable serait déjà distribuée.
 
-**Q2.** Pourquoi la protection de `main` exige-t-elle le job `ci-ok` plutôt que directement `e2e` ? (Indice : que vaut un job *sauté* pour GitHub ?)
+**Q2.** Pourquoi la protection de `main` exige-t-elle le job `ci-ok` plutôt que directement `e2e` ?
 
-> …
+Pour GitHub, un job **sauté** (`skipped`) compte comme **réussi** pour un check obligatoire. Or `e2e` est sauté si un job dont il dépend échoue, et sur les PR équipe/doc : exiger `e2e` laisserait passer une PR dont le lint a échoué. `ci-ok` tourne **toujours** (`if: always()`), lit le résultat de tous les jobs et échoue si l'un d'eux n'est pas `success` (seul `push`, volontairement sauté hors de `main`, est accepté en `skipped`). Un seul check obligatoire couvre ainsi tout le pipeline, même quand on ajoute des jobs.
 
 **Q3.** Pourquoi Prometheus utilise-t-il `tasks.api` en Swarm et pas `api` ?
 
-> …
+En Swarm, le nom `api` résout vers l'**IP virtuelle** (VIP) du service, qui répartit chaque requête sur une replica différente : Prometheus verrait une seule cible et mélangerait les métriques des replicas. `tasks.api` résout vers l'**IP de chaque tâche** : avec `dns_sd_configs`, Prometheus découvre chaque replica et la scrape séparément (label `instance`), ce qui permet de voir comment les 2 replicas se partagent le travail.
 
-**Q4.** Collez une capture (ou la requête PromQL) du panel Grafana le plus utile pendant `./scripts/load.sh`, et expliquez ce qu'il montre.
-
-> …
+**Q4.** *(à faire pendant `./scripts/load.sh 200 8`, séquence 3.4 : capture du panel « Jobs traites et echoues », requête `sum by (instance) (rate(jobs_processed_total[1m]))`, et explication.)*
 
 ## 5. Questions d'équipe
 
