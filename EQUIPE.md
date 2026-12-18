@@ -8,9 +8,9 @@
 
 ### Rôle 1 — API
 
-| Login GitHub | Rôle(s) | Prénom Nom |
+| Login GitHub | Rôle(s) | Maxime Kobrin |
 |---|---|---|
-| @LOGIN_API | API | <nom prénom> |
+| @maximekobrin | API | Kobrin Maxime |
 
 ### Rôle 2 — Worker
 
@@ -40,3 +40,4 @@ Règles :
   et supprime le tableau CI & Ops (titre compris).
 - Les logins sont utilisés par ./scripts/check.sh team et par l'enseignant pour la notation.
 -->
+
