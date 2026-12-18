@@ -81,23 +81,77 @@ jobs:
       - run: pip install -r ${{ matrix.component }}/requirements-dev.txt
       - run: pytest -q ${{ matrix.component }}/tests
 
-  # TODO(ops): ajouter les jobs suivants (voir README, séquence 2) :
-  #   build : matrix [api, worker], docker/build-push-action avec cache GHA,
-  #           export de l'image en tarball (outputs: type=docker,dest=...) + upload-artifact ;
-  #   scan  : Trivy sur chaque tarball (aquasecurity/trivy-action, version épinglée),
-  #           rapport SARIF publié dans l'onglet Security, puis scan bloquant
-  #           severity CRITICAL, ignore-unfixed, exit-code 1 ;
-  #   e2e   : docker compose up -d --build --wait, tests/e2e.sh, logs si échec, down -v ;
-  #   push  : uniquement sur main (et tags v*), après e2e : ghcr.io/<owner>/<repo>/api et /worker,
-  #           tags sha-<court> et latest (semver sur tag v*) via docker/metadata-action.
-  #   Doc : https://docs.docker.com/build/ci/github-actions/
-  #   Chaque nouveau job dépend (directement ou non) de lint / unit-tests : il est donc sauté avec
-  #   eux sur une PR équipe/doc. Ajoutez-le aussi dans les needs de ci-ok.
+  # Construit chaque image une seule fois et la transmet aux jobs suivants en artefact
+  build:
+    needs: [lint, unit-tests]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [api, worker]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-buildx-action@v3
+      - name: Build ${{ matrix.component }}
+        uses: docker/build-push-action@v7
+        with:
+          context: ./${{ matrix.component }}
+          tags: pipeline-${{ matrix.component }}:ci
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+          outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.component }}.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.component }}
+          path: ${{ runner.temp }}/${{ matrix.component }}.tar
+          retention-days: 1
+
+  # Trivy : rapport SARIF (onglet Security) puis scan bloquant sur les CRITICAL
+  scan:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [api, worker]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-${{ matrix.component }}
+          path: ${{ runner.temp }}
+      - name: Rapport SARIF (non bloquant)
+        # v0.35.0 épinglé par SHA (les tags < 0.35.0 ont été compromis, GHSA-69fq-xp46-6x23)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          input: ${{ runner.temp }}/${{ matrix.component }}.tar
+          format: sarif
+          output: trivy-${{ matrix.component }}.sarif
+          ignore-unfixed: true
+          exit-code: "0"
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: trivy-${{ matrix.component }}.sarif
+          category: trivy-${{ matrix.component }}
+      - name: Scan bloquant (CRITICAL)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          input: ${{ runner.temp }}/${{ matrix.component }}.tar
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # TODO(ops): séquence 2 — ajouter e2e (compose up --wait + tests/e2e.sh) et push GHCR
+  #   (main et tags v* uniquement), puis les ajouter aux needs de ci-ok.
 
   # Job unique à rendre obligatoire dans la protection de main (séquence 2).
   ci-ok:
     if: always()
-    needs: [changes, lint, unit-tests]
+    needs: [changes, lint, unit-tests, build, scan]
     runs-on: ubuntu-24.04
     steps:
       - name: Tous les jobs requis sont verts
