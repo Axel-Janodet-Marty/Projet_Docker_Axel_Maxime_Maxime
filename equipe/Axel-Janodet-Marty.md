@@ -13,7 +13,8 @@
 |---|---|---|
 | #? | chore(team): add Axel-Janodet-Marty as Plateforme et CI & Ops
 | #1 |
-
+| #2 | chore(team): add Axel-Janodet-Marty as Plateforme, CI & Ops 
+| #3 |
 
 ## Les reviews que j'ai faites
 
