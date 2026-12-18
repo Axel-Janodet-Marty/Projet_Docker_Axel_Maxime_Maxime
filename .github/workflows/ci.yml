@@ -145,18 +145,72 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
-  # TODO(ops): séquence 2 — ajouter e2e (compose up --wait + tests/e2e.sh) et push GHCR
-  #   (main et tags v* uniquement), puis les ajouter aux needs de ci-ok.
+  # Lance toute la stack comme en dev et la teste de bout en bout
+  e2e:
+    needs: scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Démarrage de la stack
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Tests de bout en bout
+        run: ./tests/e2e.sh
+      - name: Logs en cas d'échec
+        if: failure()
+        run: docker compose ps -a && docker compose logs --no-color
+      - name: Arrêt
+        if: always()
+        run: docker compose down -v
+
+  # Publie les images sur GHCR, seulement depuis main ou un tag v*, après un e2e vert
+  push:
+    needs: e2e
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        component: [api, worker]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          # ghcr.io exige un nom en minuscules
+          images: ghcr.io/${{ github.repository }}/${{ matrix.component }}
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+      - uses: docker/build-push-action@v7
+        with:
+          context: ./${{ matrix.component }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.component }}
 
   # Job unique à rendre obligatoire dans la protection de main (séquence 2).
   ci-ok:
     if: always()
-    needs: [changes, lint, unit-tests, build, scan]
+    needs: [changes, lint, unit-tests, build, scan, e2e, push]
     runs-on: ubuntu-24.04
     steps:
       - name: Tous les jobs requis sont verts
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          REQUIRED: >-
+            ${{ needs.lint.result }} ${{ needs.unit-tests.result }} ${{ needs.build.result }}
+            ${{ needs.scan.result }} ${{ needs.e2e.result }}
+          PUSH: ${{ needs.push.result }}
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
         run: |
@@ -166,4 +220,6 @@ jobs:
             echo "PR équipe/doc uniquement : lint, tests, build… non requis"
             exit 0
           fi
-          for r in $RESULTS; do [ "$r" = "success" ] || exit 1; done
+          for r in $REQUIRED; do [ "$r" = "success" ] || exit 1; done
+          # push est volontairement sauté hors de main et des tags : « skipped » accepté pour lui seul
+          case "$PUSH" in success|skipped) ;; *) exit 1 ;; esac
