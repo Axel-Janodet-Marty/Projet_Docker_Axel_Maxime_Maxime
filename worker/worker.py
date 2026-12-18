@@ -173,10 +173,18 @@ def main():
     table = aws("dynamodb", "resource").Table(TABLE_NAME)
     queue_url = get_queue_url(sqs)
     log.info("en écoute sur %s, métriques sur :%d", queue_url, METRICS_PORT)
-    while running:
-        # TODO(worker): long polling SQS (receive_message, WaitTimeSeconds=10,
-        #   MaxNumberOfMessages=5) puis handle() pour chaque message reçu.
-        time.sleep(1)
+    while running and queue_url:
+        try:
+            # long polling : SQS garde la requête ouverte jusqu'à 10 s tant qu'il n'y a rien
+            resp = sqs.receive_message(QueueUrl=queue_url, WaitTimeSeconds=10, MaxNumberOfMessages=5)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("receive_message impossible (%s), nouvel essai dans 2 s", exc)
+            time.sleep(2)
+            continue
+        for message in resp.get("Messages", []):
+            handle(message, sqs, queue_url, s3, table)
+            if not running:  # SIGTERM : on s'arrête après le message en cours
+                break
     log.info("arrêt propre")
 
 
