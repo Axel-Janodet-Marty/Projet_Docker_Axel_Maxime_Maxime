@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 from prometheus_client import Counter, Histogram, start_http_server
 
 BUCKET_NAME = os.environ.get("BUCKET_NAME", "uploads")
@@ -78,22 +79,79 @@ def compute_stats(data):
 
 def process(body, s3, table):
     """Traite un message SQS. Lève PermanentError si le job ne pourra jamais réussir."""
-    # TODO(worker): décoder le JSON du message (contrat), lire l'objet S3 (bucket, key),
-    #   calculer compute_stats et écrire l'item complet status=DONE (+ filename, processed_at).
-    #   Fichier absent (NoSuchKey) => lever PermanentError. JSON invalide => laisser l'exception
-    #   remonter : le message sera retenté puis partira en DLQ (maxReceiveCount=3).
-    raise NotImplementedError("TODO(worker): process()")
+    msg = json.loads(body)  # JSON invalide => exception => retry puis DLQ
+    job_id, bucket, key = msg["job_id"], msg.get("bucket", BUCKET_NAME), msg["key"]
+    filename = key.rsplit("/", 1)[-1]
+    try:
+        data = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404", "NoSuchBucket"):
+            raise PermanentError(f"fichier introuvable : s3://{bucket}/{key}") from exc
+        raise  # autre erreur S3 (passagère) => retry
+    stats = compute_stats(data)
+    # update_item (et non put_item) : on garde submitted_at écrit par l'API
+    table.update_item(
+        Key={"job_id": job_id},
+        UpdateExpression=(
+            "SET #s = :s, filename = :f, processed_at = :p, "
+            "#l = :l, words = :w, #b = :b, sha256 = :h REMOVE #e"
+        ),
+        ExpressionAttributeNames={"#s": "status", "#l": "lines", "#b": "bytes", "#e": "error"},
+        ExpressionAttributeValues={
+            ":s": "DONE",
+            ":f": filename,
+            ":p": datetime.now(UTC).isoformat(),
+            ":l": stats["lines"],
+            ":w": stats["words"],
+            ":b": stats["bytes"],
+            ":h": stats["sha256"],
+        },
+    )
+    log.info("job %s DONE (%s, %d octets)", job_id, filename, stats["bytes"])
+    return job_id
+
+
+def mark_failed(body, table, error):
+    """Écrit status=FAILED + error pour le job du message (si on sait le lire)."""
+    msg = json.loads(body)
+    key = msg.get("key", "")
+    table.update_item(
+        Key={"job_id": msg["job_id"]},
+        UpdateExpression="SET #s = :s, #e = :e, filename = :f, processed_at = :p",
+        ExpressionAttributeNames={"#s": "status", "#e": "error"},
+        ExpressionAttributeValues={
+            ":s": "FAILED",
+            ":e": error,
+            ":f": key.rsplit("/", 1)[-1],
+            ":p": datetime.now(UTC).isoformat(),
+        },
+    )
 
 
 def handle(message, sqs, queue_url, s3, table):
     """Traite un message et décide de son sort : supprimé, FAILED, ou retenté (→ DLQ)."""
     receipt = message["ReceiptHandle"]
-    # TODO(worker): appeler process() en mesurant sa durée (PROCESSING_SECONDS) puis :
-    #   - succès          => delete_message + JOBS_PROCESSED ;
-    #   - PermanentError  => item status=FAILED avec "error", delete_message, JOBS_FAILED ;
-    #   - autre exception => change_message_visibility(VisibilityTimeout=0) pour un retry
-    #                        immédiat (la redrive policy l'enverra en DLQ), JOBS_FAILED.
-    #   Le worker ne doit JAMAIS planter à cause d'un message.
+    body = message.get("Body", "")
+    try:
+        with PROCESSING_SECONDS.time():
+            process(body, s3, table)
+        sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt)
+        JOBS_PROCESSED.inc()
+    except PermanentError as exc:
+        log.warning("erreur définitive : %s", exc)
+        JOBS_FAILED.inc()
+        try:
+            mark_failed(body, table, str(exc))
+            sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt)
+        except Exception:  # noqa: BLE001
+            log.exception("impossible d'écrire FAILED, le message sera retenté")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("message en échec, nouvel essai puis DLQ : %r", exc)
+        JOBS_FAILED.inc()
+        try:
+            sqs.change_message_visibility(QueueUrl=queue_url, ReceiptHandle=receipt, VisibilityTimeout=0)
+        except Exception:  # noqa: BLE001
+            log.exception("change_message_visibility impossible")
 
 
 def get_queue_url(sqs):
