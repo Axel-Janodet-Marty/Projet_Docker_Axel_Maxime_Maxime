@@ -28,7 +28,8 @@ Publié dans `jobs` **après** l'upload S3 et l'écriture de l'item `PENDING`.
 {
   "job_id": "3f2b8c1e-5d4a-4b7e-9c2f-1a2b3c4d5e6f",
   "bucket": "uploads",
-  "key": "3f2b8c1e-5d4a-4b7e-9c2f-1a2b3c4d5e6f/hello.txt"
+  "key": "3f2b8c1e-5d4a-4b7e-9c2f-1a2b3c4d5e6f/hello.txt",
+  "submitted_at": "2026-12-18T14:00:00.000000+00:00"
 }
 ```
 
@@ -37,6 +38,7 @@ Publié dans `jobs` **après** l'upload S3 et l'écriture de l'item `PENDING`.
 | `job_id` | string | UUID v4 généré par l'API |
 | `bucket` | string | toujours `uploads` (valeur de `BUCKET_NAME`) |
 | `key` | string | clé S3 de l'objet à traiter |
+| `submitted_at` | string | date ISO 8601 UTC de l'upload (même valeur que dans l'item DynamoDB) ; le worker peut l'ignorer |
 
 ## Item DynamoDB (`results`)
 
