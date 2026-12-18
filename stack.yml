@@ -10,6 +10,16 @@ x-aws-env: &aws-env
   TABLE_NAME: results
   # Pas d'AWS_ACCESS_KEY_ID ici : les identifiants arrivent par Docker secrets
 
+x-secrets: &aws-secrets [aws_access_key_id, aws_secret_access_key]
+
+# Même durcissement qu'en compose (user 10001 déjà fixé dans les images)
+x-hardening: &hardening
+  user: "10001"
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   floci:
     image: floci/floci:2.6.0
@@ -28,7 +38,7 @@ services:
     configs:
       - source: init_script
         target: /init/init-aws.sh
-    # TODO(infra): l'init a besoin des mêmes secrets que l'API
+    secrets: *aws-secrets
     networks: [back]
     deploy:
       mode: replicated-job             # tâche ponctuelle : s'exécute puis s'arrête
@@ -43,18 +53,40 @@ services:
     ports:
       - "8000:8000"
     networks: [front, back]
-    # TODO(infra): consommer les secrets aws_access_key_id et aws_secret_access_key,
-    #   durcir le conteneur (cap_drop, read_only + tmpfs /tmp) et ajouter un bloc deploy :
-    #   2 replicas, update_config (parallelism 1, delay 10s, failure_action rollback,
-    #   order start-first, monitor 30s), rollback_config, restart_policy.
-    #   Doc : https://docs.docker.com/reference/compose-file/deploy/
+    <<: *hardening
+    secrets: *aws-secrets
+    deploy:
+      replicas: 2
+      update_config:                   # rolling update sans coupure
+        parallelism: 1
+        delay: 10s
+        order: start-first             # la nouvelle tâche démarre avant l'arrêt de l'ancienne
+        failure_action: rollback       # healthcheck KO pendant `monitor` => retour arrière
+        monitor: 30s
+      rollback_config:
+        parallelism: 1
+        order: start-first
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
 
   worker:
     image: ${REGISTRY:-localhost:5000}/pipeline-worker:${TAG:-1.0.0}
     environment: *aws-env
     networks: [back]
     stop_grace_period: 15s
-    # TODO(infra): secrets, durcissement et 2 replicas (SQS répartit les messages)
+    <<: *hardening
+    secrets: *aws-secrets
+    deploy:
+      replicas: 2                      # SQS répartit les messages entre les replicas
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+      restart_policy:
+        condition: on-failure
+        delay: 5s
 
   prometheus:
     image: prom/prometheus:v3.16.0
