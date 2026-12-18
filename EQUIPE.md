@@ -10,7 +10,7 @@
 
 | Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
-| @LOGIN_API | API | <nom prénom> |
+| @maximekobrin | API | Maxime Kobrin |
 
 ### Rôle 2 — Worker
 
@@ -35,3 +35,4 @@ Règles :
   et supprime le tableau CI & Ops (titre compris).
 - Les logins sont utilisés par ./scripts/check.sh team et par l'enseignant pour la notation.
 -->
+
