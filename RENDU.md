@@ -77,7 +77,14 @@ Le worker n'a besoin de joindre que Floci (S3, SQS, DynamoDB), et personne n'a b
 
 Le secret est monté comme un fichier dans `/run/secrets/<nom>` (ici `/run/secrets/aws_access_key_id` et `/run/secrets/aws_secret_access_key`), sur un système de fichiers en mémoire (tmpfs), et seulement dans les services qui le déclarent. Une variable d'environnement, elle, est visible avec `docker inspect`, transmise aux processus enfants et souvent écrite dans les logs ou les rapports d'erreur. Le secret est chiffré dans le Swarm (Raft) et n'apparaît ni dans `docker inspect`, ni dans l'image, ni dans `stack.yml`.
 
-Preuve : `docker exec $(docker ps -qf name=pipeline_api | head -1) ls -l /run/secrets` (à coller ici).
+Preuve, sur notre stack Swarm :
+
+```
+$ docker exec $(docker ps -qf name=pipeline_api | head -1) ls -l /run/secrets
+total 8
+-r--r--r-- 1 root root 4 Dec 19 10:36 aws_access_key_id
+-r--r--r-- 1 root root 4 Dec 19 10:36 aws_secret_access_key
+```
 
 ## 4. Rôle CI & Ops — @Axel-Janodet-Marty
 
@@ -93,17 +100,51 @@ Pour GitHub, un job **sauté** (`skipped`) compte comme **réussi** pour un chec
 
 En Swarm, le nom `api` résout vers l'**IP virtuelle** (VIP) du service, qui répartit chaque requête sur une replica différente : Prometheus verrait une seule cible et mélangerait les métriques des replicas. `tasks.api` résout vers l'**IP de chaque tâche** : avec `dns_sd_configs`, Prometheus découvre chaque replica et la scrape séparément (label `instance`), ce qui permet de voir comment les 2 replicas se partagent le travail.
 
-**Q4.** *(à faire pendant `./scripts/load.sh 200 8`, séquence 3.4 : capture du panel « Jobs traites et echoues », requête `sum by (instance) (rate(jobs_processed_total[1m]))`, et explication.)*
+**Q4.** Que voit-on dans Grafana pendant `./scripts/load.sh 200 8` ?
+
+On a envoyé 200 fichiers (8 en même temps). Le panel « Jobs traites et echoues » monte à environ **3,5 jobs par seconde**, et la courbe des échecs reste à **0** : tous les fichiers ont été traités.
+
+![Jobs traites et echoues](docs/captures/q4-jobs-traites.png)
+
+Ensuite, dans Grafana Explore, la requête `sum by (instance) (rate(jobs_processed_total[1m]))` affiche une courbe par worker. On voit **2 courbes** (`10.0.1.32` et `10.0.1.35`), à environ 1,6 et 1,9 jobs/s. Ensemble, elles font bien les 3,5 jobs/s : les 2 workers se partagent le travail, et chaque fichier n'est traité qu'une seule fois.
+
+![Debit par replica](docs/captures/q4-par-instance.png)
+
+On peut voir chaque worker séparément parce qu'en Swarm Prometheus utilise `tasks.worker`, qui donne l'adresse de chaque replica. Les autres adresses dans la légende sont d'anciens conteneurs (avant notre correctif tmpfs) qui n'existent plus.
 
 ## 5. Questions d'équipe
 
 **E1.** Décrivez le rolling update de l'API (version affichée par `/healthz` avant/après) et le rollback sur l'image cassée : commandes, durée, y a-t-il eu une coupure ?
 
-> …
+> **Rolling update (1.0.0 → 1.1.0).** Dans un premier terminal, on appelle `/healthz` toutes les 0,5 s :
+> `while true; do curl -s localhost:8000/healthz; echo; sleep 0.5; done`.
+> Dans un deuxième terminal, on construit et pousse la version 1.1.0, puis on met à jour le service :
+> `TAG=1.1.0 docker compose build api && TAG=1.1.0 docker compose push api`
+> `docker service update --image localhost:5000/pipeline-api:1.1.0 pipeline_api`
+> Au bout d'environ 1 minute, `/healthz` affiche `"version":"1.1.0"` au lieu de `"version":"1.0.0"`,
+> et **aucune erreur** dans le premier terminal : pas de coupure. Swarm remplace les replicas une par une,
+> et démarre la nouvelle avant d'arrêter l'ancienne (`order: start-first`), donc il y en a toujours une qui répond.
+>
+> **Rollback.** On pousse une image cassée exprès (`pipeline-api:broken`, qui s'arrête tout de suite avec `CMD ["false"]`),
+> puis `docker service update --image localhost:5000/pipeline-api:broken pipeline_api`.
+> La nouvelle replica ne marche jamais, donc Swarm annule tout seul la mise à jour (`failure_action: rollback`), en moins d'une minute :
+>
+> ```
+> $ docker service inspect pipeline_api --format '{{.UpdateStatus.State}} {{.Spec.TaskTemplate.ContainerSpec.Image}}'
+> rollback_completed localhost:5000/pipeline-api:1.1.0
+> ```
+>
+> Les anciennes replicas en 1.1.0 n'ont jamais été arrêtées, donc là non plus **pas de coupure**.
+>
+> **Problème trouvé.** Au premier lancement en Swarm, l'API ne démarrait pas (0/2, erreur `No usable temporary directory found`).
+> Swarm ignore l'option `tmpfs:`, donc `/tmp` était en lecture seule et l'API plantait. La CI ne l'avait pas vu
+> car elle teste avec `docker compose`. On l'a corrigé dans `stack.yml` ([#41](https://github.com/Axel-Janodet-Marty/Projet_Docker_Axel_Maxime_Maxime/issues/41), [#42](https://github.com/Axel-Janodet-Marty/Projet_Docker_Axel_Maxime_Maxime/pull/42)).
 
 **E2.** Quelle modification du contrat (`docs/CONTRAT.md`) avez-vous dû négocier entre rôles ? Lien vers l'issue ou la PR.
 
-> …
+> On a ajouté le champ `submitted_at` (l'heure de l'upload) dans le message SQS. Il manquait dans le contrat,
+> alors que l'API l'envoyait déjà et que le worker en avait besoin pour calculer le temps total de traitement.
+> On s'est mis d'accord entre API, Worker et Plateforme, puis on a mis à jour `docs/CONTRAT.md` : [PR #39](https://github.com/Axel-Janodet-Marty/Projet_Docker_Axel_Maxime_Maxime/pull/39).
 
 **E3.** Quelle review vous a fait trouver un vrai problème ? Lien vers le commentaire.
 
