@@ -12,12 +12,16 @@ x-aws-env: &aws-env
 
 x-secrets: &aws-secrets [aws_access_key_id, aws_secret_access_key]
 
-# Même durcissement qu'en compose (user 10001 déjà fixé dans les images)
+# Même durcissement qu'en compose (user 10001 déjà fixé dans les images).
+# En Swarm, l'option `tmpfs:` n'est pas appliquée : on monte /tmp en volume de type tmpfs,
+# sinon /tmp reste en lecture seule (read_only) et gunicorn ne démarre pas.
 x-hardening: &hardening
   user: "10001"
   cap_drop: [ALL]
   read_only: true
-  tmpfs: [/tmp]
+  volumes:
+    - type: tmpfs
+      target: /tmp
   security_opt: ["no-new-privileges:true"]
 
 services:
